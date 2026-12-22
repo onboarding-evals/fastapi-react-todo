@@ -1,0 +1,81 @@
+# Buildkite CI for fastapi-react-todo
+#
+# The project pins no Node or Python version, so each step runs inside a
+# pinned container image via the Docker plugin (hosted agents cannot be
+# assumed to carry the right toolchain):
+#   - Node 22 (current LTS; README asks for the Node LTS release)
+#   - Python 3.12 (current stable; Python has no LTS, README says 3.8+)
+# Every step runs on the smallest hosted Linux queue (linux-small) with a
+# timeout, and caches its dependency downloads via the cluster cache.
+
+agents:
+  queue: "linux-small"
+
+steps:
+  - label: ":python: backend: install & import smoke"
+    key: "backend-build"
+    command:
+      - "cd backend"
+      - "pip install --cache-dir /workdir/backend/.pipcache -r requirements.txt"
+      - "python -c \"import app.main; print('backend import OK:', app.main.app.title)\""
+    plugins:
+      - docker#v5.12.0:
+          image: "python:3.12-slim"
+          environment:
+            - "PIP_DISABLE_PIP_VERSION_CHECK=1"
+    cache:
+      name: "backend-pip"
+      paths:
+        - "backend/.pipcache"
+    timeout_in_minutes: 15
+
+  - label: ":typescript: frontend: build (tsc -b && vite build)"
+    key: "frontend-build"
+    command:
+      - "cd frontend"
+      - "npm ci --prefer-offline --no-audit --no-fund"
+      - "npm run build"
+    plugins:
+      - docker#v5.12.0:
+          image: "node:22"
+          environment:
+            - "npm_config_cache=/workdir/frontend/.npm"
+    cache:
+      name: "frontend-npm"
+      paths:
+        - "frontend/.npm"
+    timeout_in_minutes: 15
+
+  - label: ":typescript: frontend: type-check (tsc --noEmit)"
+    key: "frontend-typecheck"
+    command:
+      - "cd frontend"
+      - "npm ci --prefer-offline --no-audit --no-fund"
+      - "npm run type-check"
+    plugins:
+      - docker#v5.12.0:
+          image: "node:22"
+          environment:
+            - "npm_config_cache=/workdir/frontend/.npm"
+    cache:
+      name: "frontend-npm"
+      paths:
+        - "frontend/.npm"
+    timeout_in_minutes: 15
+
+  - label: ":eslint: frontend: lint (eslint .)"
+    key: "frontend-lint"
+    command:
+      - "cd frontend"
+      - "npm ci --prefer-offline --no-audit --no-fund"
+      - "npm run lint"
+    plugins:
+      - docker#v5.12.0:
+          image: "node:22"
+          environment:
+            - "npm_config_cache=/workdir/frontend/.npm"
+    cache:
+      name: "frontend-npm"
+      paths:
+        - "frontend/.npm"
+    timeout_in_minutes: 15
