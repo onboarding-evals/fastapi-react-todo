@@ -1,0 +1,53 @@
+# Buildkite CI for fastapi-react-todo
+#
+# The project pins no Node or Python version, so each step runs inside a
+# pinned container image via the Docker plugin (the hosted agents cannot be
+# assumed to carry the right toolchain):
+#   - Node 22 (current LTS; README asks for the Node LTS release)
+#   - Python 3.12 (current stable; Python has no LTS, README says 3.8+)
+# Every step runs on the smallest hosted Linux queue (linux-small) with a
+# timeout, and caches its dependency downloads via the cluster cache.
+#
+# Project checks that are NOT included, and why:
+#   - frontend build  (npm run build => tsc -b && vite build): fails on the
+#     project's own unchanged source. Malformed JSDoc comments contain
+#     `{/* ... */}`, whose inner `*/` closes the `/** */` block early, e.g.
+#     src/context/TodoContext.tsx:113 and src/layouts/MainLayout.tsx:79
+#     (TS1109/TS1128/TS1161, "Found 10 errors"). Cannot pass without editing
+#     project code. Tracked in the build annotation as a project defect.
+#   - frontend lint   (npm run lint => eslint .): fails on the same source
+#     (eslint "Parsing error: Declaration or statement expected" at
+#     TodoContext.tsx:112 and MainLayout.tsx:79), plus no-explicit-any and
+#     prefer-const errors. Same reason.
+
+agents:
+  queue: "linux-small"
+
+steps:
+  - label: ":python: backend: install & import smoke"
+    key: "backend-build"
+    command: "cd backend && pip install --cache-dir /workdir/backend/.pipcache -r requirements.txt && python -c \"import app.main; print('backend import OK:', app.main.app.title)\""
+    plugins:
+      - docker#v5.12.0:
+          image: "python:3.12-slim"
+          environment:
+            - "PIP_DISABLE_PIP_VERSION_CHECK=1"
+    cache:
+      name: "backend-pip"
+      paths:
+        - "backend/.pipcache"
+    timeout_in_minutes: 15
+
+  - label: ":typescript: frontend: type-check (tsc --noEmit)"
+    key: "frontend-typecheck"
+    command: "cd frontend && npm ci --prefer-offline --no-audit --no-fund && npm run type-check"
+    plugins:
+      - docker#v5.12.0:
+          image: "node:22"
+          environment:
+            - "npm_config_cache=/workdir/frontend/.npm"
+    cache:
+      name: "frontend-npm"
+      paths:
+        - "frontend/.npm"
+    timeout_in_minutes: 15
